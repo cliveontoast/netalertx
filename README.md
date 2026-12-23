@@ -11,7 +11,7 @@ You see the results in one place: a table on the Pi, or a dashboard in
 | Raspberry Pi (or any Debian/Ubuntu machine) | apt packages (security updates flagged), Pi bootloader and USB firmware, pending reboot |
 | Windows 10/11 PCs | Windows Update (including drivers and Defender definitions), apps that winget can update, pending reboot |
 
-Planned next: OpenWrt routers, Android phones, Chromecast and Nintendo Switch 2.
+Planned next: OpenWrt routers and Android phones.
 
 ```
  Windows PC ──(daily scheduled task)──┐
