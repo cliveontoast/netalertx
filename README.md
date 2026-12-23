@@ -1,123 +1,311 @@
 # Home update checker
 
-Keeps track of which devices at home need software or firmware updates.
+This tool keeps track of which devices at home need software or firmware updates.
 
-Each device checks itself once a day and **pushes** a small JSON report to a
-receiver on the Raspberry Pi. The reports are shown in
-[NetAlertX](https://github.com/netalertx/NetAlertX) by the `update_checker`
-plugin, next to the devices NetAlertX finds on the network, and NetAlertX sends
-a notification when a device's update status changes. Without NetAlertX,
-`tools/update_summary.py` prints the same information and can send an ntfy push.
+Every day, each device checks itself and sends a small report to a Raspberry Pi on your network.
+You see the results in one place: a table on the Pi, or a dashboard in
+[NetAlertX](https://github.com/netalertx/NetAlertX) that also notifies you when a device needs updating.
+
+| Device | What is checked |
+|---|---|
+| Raspberry Pi (or any Debian/Ubuntu machine) | apt packages (security updates flagged), Pi bootloader and USB firmware, pending reboot |
+| Windows 10/11 PCs | Windows Update (including drivers and Defender definitions), apps that winget can update, pending reboot |
+
+Planned next: OpenWrt routers, Android phones, Chromecast and Nintendo Switch 2.
 
 ```
  Windows PC ──(daily scheduled task)──┐
- Windows PC ──(daily scheduled task)──┤  HTTP POST + token
+ Windows PC ──(daily scheduled task)──┤   report sent over your home network
                                       ▼
-                      Raspberry Pi: receiver.py ──► /var/lib/update-checker/reports/*.json
- Raspberry Pi ──(daily systemd timer)───────────────────────────▲            │
-                                                                            ▼
-                                       NetAlertX plugin "update_checker"  or  tools/update_summary.py
+                     Raspberry Pi: receiver ──► /var/lib/update-checker/reports/*.json
+ Raspberry Pi ──(daily timer)──────────────────────────▲                │
+                                                                        ▼
+                                 NetAlertX dashboard + notifications   or   summary table / ntfy push
 ```
 
-| Device | What is checked | How |
-|---|---|---|
-| Raspberry Pi | apt packages (security updates flagged), bootloader/USB firmware, pending reboot | `collectors/raspberrypi/collect.py`, systemd timer |
-| Windows PCs | Windows Update (incl. drivers and Defender definitions), winget apps, pending reboot | `collectors/windows/Collect-Updates.ps1`, scheduled task |
+Each device ends up with one of these statuses:
 
-Planned next: OpenWrt router, Android phones, Chromecast, Nintendo Switch 2.
+| Status | Meaning |
+|---|---|
+| `up-to-date` | Nothing to install |
+| `updates` | Updates are waiting |
+| `security-updates` | At least one waiting update is a security fix |
+| `reboot-needed` | Updates are installed but the device needs a restart |
+| `stale` | No report for 48 hours (device off, or its daily check stopped) |
+| `error` | The check failed; the details say why |
 
-Status values shown per device: `up-to-date`, `updates`, `security-updates`,
-`reboot-needed`, `stale` (no report for 48 hours) and `error`.
+---
 
-## 1. Set up the Raspberry Pi
+## What you need
 
-Needs Raspberry Pi OS (Debian) with Python 3.9 or newer and systemd. Nothing else to install.
+* A **Raspberry Pi** that stays on, running Raspberry Pi OS Bookworm (64-bit is best). Any always-on
+  Debian or Ubuntu machine also works. The receiver needs Python 3.9 or newer, which these already have.
+* Your **Windows PCs**, signed in with your normal user account.
+* *Optional:* **Docker** on the Pi, if you want the NetAlertX dashboard (Part 3).
+
+To see what your Pi has, run this on it:
+
+```bash
+cat /proc/device-tree/model; echo; grep PRETTY /etc/os-release; uname -rm; python3 --version; git --version; docker --version
+```
+
+"command not found" for `git` or `docker` just means it isn't installed yet. The steps below say when you need it.
+
+---
+
+## Part 1: Set up the Raspberry Pi
+
+Run these commands on the Pi, either in a terminal on the Pi or over SSH.
+
+**1. Install git** (skip this if `git --version` worked above):
+
+```bash
+sudo apt update && sudo apt install -y git
+```
+
+**2. Download this project** to `/opt/update-checker`:
 
 ```bash
 sudo git clone https://github.com/cliveontoast/netalertx /opt/update-checker
+```
 
-# Create the shared token the devices use to send reports
+**3. Create a token.** This is a password that your devices use to send reports. Only devices that
+know the token can send one.
+
+```bash
 sudo mkdir -p /etc/update-checker
 python3 -c "import secrets; print(secrets.token_urlsafe(32))" | sudo tee /etc/update-checker/token
 sudo chmod 600 /etc/update-checker/token
+```
 
-# Receiver (port 8765) and the Pi's own daily check (06:50)
+The token is printed on screen. You'll need it for each PC in Part 2. To see it again later, run `sudo cat /etc/update-checker/token`.
+
+**4. Start the receiver and the Pi's own daily check.** The receiver listens on port 8765, and the
+Pi checks itself every day at 06:50.
+
+```bash
 sudo cp /opt/update-checker/receiver/systemd/* /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now update-receiver.service update-collector.timer
-sudo systemctl start update-collector.service     # run the Pi check once now
+sudo systemctl start update-collector.service
+```
 
+The last command runs the Pi's check once now. It refreshes the package lists, so it can take a minute.
+
+**5. Check it worked:**
+
+```bash
 python3 /opt/update-checker/tools/update_summary.py --reports-dir /var/lib/update-checker/reports
 ```
 
-Check the receiver is reachable from another machine: `http://<pi-address>:8765/healthz` should answer `ok`.
-Give the Pi a fixed address (a DHCP reservation on the router) so the PCs can always find it.
+You should see a table with one row for the Pi.
 
-## 2. Set up each Windows PC
+**6. Note the Pi's address**, which you'll need for each PC:
 
-Copy the `collectors\windows` folder to the PC (or clone the repository), then in PowerShell
-**as your normal user** (not as administrator):
+```bash
+hostname -I
+```
+
+Use the first address shown, for example `192.168.1.50`. On any PC, open
+`http://192.168.1.50:8765/healthz` in a browser (with your address). It should show `ok`.
+
+> **Tip:** Give the Pi a fixed address so the PCs can always find it. Do this on your router as
+> a *DHCP reservation* or *static lease*. On OpenWrt it's under **Network → DHCP and DNS → Static Leases**.
+
+---
+
+## Part 2: Set up each Windows PC
+
+Repeat these steps on every PC.
+
+**1. Download this project.** On the [project page](https://github.com/cliveontoast/netalertx),
+click the green **Code** button, then **Download ZIP**. Extract the ZIP, for example to your Downloads folder.
+
+**2. Open PowerShell** as your normal user. **Don't** use "Run as administrator". Press Start,
+type `PowerShell` and press Enter. Then go to the Windows folder inside the extracted project:
 
 ```powershell
-cd path\to\collectors\windows
-powershell -ExecutionPolicy Bypass -File .\Install-UpdateTask.ps1 `
-    -ReceiverUrl http://<pi-address>:8765 -Token <token from /etc/update-checker/token>
+cd "$env:USERPROFILE\Downloads\netalertx-main\collectors\windows"
 ```
 
-This creates a scheduled task "Update Checker" that runs daily at 07:00 and at logon (it catches
-up if the PC was off), and runs the first check straight away. Add `-At 19:30` to pick another
-time, or `-InstallWingetModule` to install Microsoft's `Microsoft.WinGet.Client` module, which
-reads winget more reliably than the command-line output. `-Uninstall` removes everything.
+**3. Run the installer.** Replace the address with your Pi's address from Part 1, step 6, and the
+token with the one from Part 1, step 3:
 
-To try the check without sending anything: `.\Collect-Updates.ps1 -NoPush`.
-
-## 3. Show it in NetAlertX (optional)
-
-NetAlertX publishes images for `arm64`, `arm/v7` and `arm/v6`, so it runs on a Pi. Add two
-read-only mounts to its `docker-compose.yml`:
-
-```yaml
-services:
-  netalertx:
-    image: ghcr.io/netalertx/netalertx:latest
-    network_mode: host
-    # ... the rest of the upstream compose file ...
-    volumes:
-      - netalertx_data:/data
-      - /etc/localtime:/etc/localtime:ro
-      - /opt/update-checker/update_checker:/app/server/plugins/update_checker:ro
-      - /var/lib/update-checker/reports:/update-reports:ro
+```powershell
+powershell -ExecutionPolicy Bypass -File .\Install-UpdateTask.ps1 -ReceiverUrl http://192.168.1.50:8765 -Token "paste-the-token-here"
 ```
 
-Then in NetAlertX: **Settings → Core → Loaded plugins**, add **Device updates (UPDCHK)**, save, and
-reload. The plugin reads the reports every hour by default (`UPDCHK_RUN_SCHD`). Each row links to
-the NetAlertX device with the same MAC address, and appears on that device's page. Notifications
-use whatever publishers you have set up in NetAlertX (ntfy, Telegram, email, Apprise, ...); by
-default you are notified when a device is first seen and when its update status changes.
+The installer:
+
+* saves the Pi's address and the token in `%LOCALAPPDATA%\UpdateChecker`, readable only by you
+* creates a scheduled task called **Update Checker**. It runs every day at 07:00 and when you sign in,
+  and catches up if the PC was off at 07:00. It runs as you, not as an administrator, because
+  winget only works in a user session.
+* runs the first check straight away. Windows Update can take a few minutes, and at the end it prints
+  `Sent report for <PC name> (N pending updates)`.
+
+**4. Check it arrived.** On the Pi, run the summary from Part 1, step 5 again. The PC now has its own row.
+
+Options for the installer:
+
+| Option | What it does |
+|---|---|
+| `-At 19:30` | Run the daily check at a different time |
+| `-InstallWingetModule` | Install Microsoft's `Microsoft.WinGet.Client` module, which reads winget more reliably than its text output |
+| `-Uninstall` | Remove the scheduled task and saved settings |
+
+To try the check without sending anything, run `.\Collect-Updates.ps1 -NoPush`. It prints the report instead.
+
+---
+
+## Part 3 (optional): Dashboard and notifications with NetAlertX
+
+[NetAlertX](https://github.com/netalertx/NetAlertX) scans your network for devices and can send
+notifications through ntfy, Telegram, email, Pushover and many other services. This project adds a
+**Device updates** plugin to it. Each device's update status appears in a table and on that
+device's page, matched by MAC address. NetAlertX publishes images for 64-bit and 32-bit Raspberry Pi
+OS, so it runs on a Pi 3, 4 or 5.
+
+**1. Install Docker** if `docker --version` didn't work, using Docker's official install script:
+
+```bash
+curl -fsSL https://get.docker.com | sudo sh
+```
+
+**2. Apply two network settings** that NetAlertX recommends for scanning. They are set on the Pi
+itself because recent Docker versions refuse to set them from the compose file:
+
+```bash
+printf 'net.ipv4.conf.all.arp_ignore=1\nnet.ipv4.conf.all.arp_announce=2\n' | sudo tee /etc/sysctl.d/99-netalertx.conf
+sudo sysctl --system
+```
+
+**3. Start NetAlertX.** The compose file in [`netalertx/docker-compose.yml`](netalertx/docker-compose.yml)
+is NetAlertX's standard setup plus the plugin and the reports folder:
+
+```bash
+cd /opt/update-checker/netalertx
+sudo docker compose up -d
+```
+
+The first start downloads the image, which takes a few minutes. The web interface uses port
+20211. If something else on your Pi already uses that port, change `PORT` in the compose file first.
+
+**4. Open NetAlertX** at `http://<pi-address>:20211`, for example `http://192.168.1.50:20211`.
+
+**5. Turn on the plugin.** Go to **Settings → Core → Loaded plugins**, add **Device updates (UPDCHK)**,
+click **Save**, then reload the page.
+
+**6. See the results.** Go to **Plugins → Device updates**. The plugin reads the reports at 15 minutes
+past every hour, so the first rows can take up to an hour to appear. Rows whose MAC address matches
+a device NetAlertX has found also appear on that device's page.
+
+**7. Get notifications.** Set up a notification service in NetAlertX. For example, for
+[ntfy](https://ntfy.sh): add **NTFY** to **Loaded plugins**, save, then under **Settings → NTFY**
+set *When to run* to `on_notification` and choose a hard-to-guess topic name. Install the ntfy app
+on your phone and subscribe to the same topic. By default you're notified when a device first
+reports and whenever its update status changes. You can change this in **Settings → Device updates**
+(*Watched* and *Report on*).
+
+---
 
 ## Without NetAlertX
 
+The summary script works on its own:
+
 ```bash
-python3 tools/update_summary.py --reports-dir /var/lib/update-checker/reports
-python3 tools/update_summary.py --ntfy-url https://ntfy.sh/<your-secret-topic>   # push when something needs attention
+# Table of all devices
+python3 /opt/update-checker/tools/update_summary.py --reports-dir /var/lib/update-checker/reports
+
+# The same, plus an ntfy push to your phone when anything needs attention
+python3 /opt/update-checker/tools/update_summary.py --reports-dir /var/lib/update-checker/reports \
+    --ntfy-url https://ntfy.sh/your-hard-to-guess-topic
 ```
 
-It exits with status 1 when any device needs attention, so it can also be used from cron.
+To get that push every morning, run `crontab -e` on the Pi and add:
+
+```
+30 7 * * * python3 /opt/update-checker/tools/update_summary.py --reports-dir /var/lib/update-checker/reports --ntfy-url https://ntfy.sh/your-hard-to-guess-topic > /dev/null
+```
+
+---
+
+## Updating to a newer version
+
+On the Pi:
+
+```bash
+cd /opt/update-checker && sudo git pull
+sudo cp receiver/systemd/* /etc/systemd/system/ && sudo systemctl daemon-reload
+sudo systemctl restart update-receiver.service
+sudo docker restart netalertx    # only if you use NetAlertX
+```
+
+On each PC, download the ZIP again and re-run the installer from Part 2, step 3.
+
+---
+
+## Troubleshooting
+
+| Problem | What to check |
+|---|---|
+| PC says it can't connect | Open `http://<pi-address>:8765/healthz` in the PC's browser. If it doesn't show `ok`, check the Pi's address (it may have changed; see the tip in Part 1) and run `sudo systemctl status update-receiver` on the Pi. |
+| PC gets `401` | The token doesn't match. Run `sudo cat /etc/update-checker/token` on the Pi and re-run the installer on the PC with that token. |
+| A PC shows `stale` | The PC was off or the task didn't run. Open **Task Scheduler**, find **Update Checker** and look at its last run result, or run it now: `Start-ScheduledTask "Update Checker"`. |
+| The Pi shows `stale` | Run `systemctl list-timers update-collector.timer` and `journalctl -u update-collector`. |
+| A device shows `error` | The details column says which check failed and why. |
+| Receiver logs | `journalctl -u update-receiver -f` |
+| NetAlertX shows no rows | Make sure **Device updates** is in **Loaded plugins**. Run `sudo docker exec netalertx ls /update-reports` to check the reports folder is mounted, and `sudo docker logs netalertx \| grep UPDCHK` to see the plugin's runs. |
+
+---
+
+## Uninstall
+
+On the Pi:
+
+```bash
+sudo systemctl disable --now update-receiver.service update-collector.timer
+sudo rm /etc/systemd/system/update-receiver.service /etc/systemd/system/update-collector.*
+sudo systemctl daemon-reload
+cd /opt/update-checker/netalertx && sudo docker compose down    # only if you use NetAlertX
+sudo rm -rf /opt/update-checker /etc/update-checker /var/lib/update-checker /var/lib/private/update-checker
+```
+
+On each PC, run the installer with `-Uninstall`.
+
+---
 
 ## Security notes
 
-* Reports travel over plain HTTP on your home network with a shared token. They contain device
-  names, versions and MAC addresses, nothing secret. For HTTPS, give the receiver
-  `--tls-cert`/`--tls-key`.
-* The receiver accepts only `POST /reports/<name>` with the right token, checks each report's
-  shape, caps the size at 2 MB and writes only inside its reports folder.
-* On Windows the token is saved in `%LOCALAPPDATA%\UpdateChecker\config.json`, readable only by your user.
+* Reports travel over plain HTTP on your home network, protected by the token. They contain device
+  names, software versions and MAC addresses, nothing secret. For HTTPS, start the receiver with
+  `--tls-cert` and `--tls-key`.
+* The receiver accepts only `POST /reports/<name>` with the right token. It checks each report's
+  shape, limits reports to 2 MB, and writes only inside its reports folder. It runs as an
+  unprivileged systemd user with a read-only view of the rest of the system.
+* Don't open port 8765 to the internet.
+
+## How it works and adding devices
+
+Every collector produces the same JSON report, described in [docs/report-format.md](docs/report-format.md).
+To support a new kind of device, produce that report and send it to `POST /reports/<name>`.
+
+| Folder | Contents |
+|---|---|
+| `collectors/raspberrypi/` | Pi / Debian check (Python, standard library only) |
+| `collectors/windows/` | Windows check and scheduled-task installer (PowerShell 5.1 and 7) |
+| `receiver/` | The receiver and its systemd units |
+| `update_checker/` | The NetAlertX plugin |
+| `netalertx/` | Compose file for running NetAlertX with the plugin |
+| `tools/` | The summary script |
 
 ## Development
 
 ```bash
-python3 -m pytest -q                       # Python tests; also runs the PowerShell checks if pwsh is installed
+python3 -m pytest -q    # also runs the PowerShell checks if pwsh is installed
 pwsh -NoProfile -File tests/windows/Collect-Updates.Tests.ps1
 ```
 
-The report format is described in [docs/report-format.md](docs/report-format.md).
+## License
+
+MIT
