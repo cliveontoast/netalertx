@@ -1,0 +1,10 @@
+[Unit]
+Description=Update checker: daily check of this Pi
+
+[Timer]
+OnCalendar=*-*-* 06:50:00
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

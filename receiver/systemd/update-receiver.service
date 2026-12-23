@@ -1,0 +1,24 @@
+[Unit]
+Description=Update checker: receives update reports from PCs and other devices
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=update-checker update-checker/reports
+StateDirectoryMode=0755
+ExecStart=/usr/bin/python3 /opt/update-checker/receiver/receiver.py \
+    --listen 0.0.0.0:8765 \
+    --reports-dir /var/lib/update-checker/reports \
+    --token-file ${CREDENTIALS_DIRECTORY}/token
+LoadCredential=token:/etc/update-checker/token
+UMask=0022
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
