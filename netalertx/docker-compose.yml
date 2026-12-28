@@ -1,0 +1,45 @@
+# NetAlertX with the update checker plugin, for the Raspberry Pi.
+# Based on NetAlertX's baseline compose file (docs/DOCKER_COMPOSE.md upstream), plus two
+# read-only mounts: the plugin folder and the folder the receiver saves reports in.
+#
+#   cd /opt/update-checker/netalertx
+#   sudo docker compose up -d
+#
+# Web interface: http://<pi-address>:20211
+services:
+  netalertx:
+    container_name: netalertx
+    image: ghcr.io/netalertx/netalertx:latest
+    network_mode: host                  # needed for ARP scanning of the home network
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+      - NET_BIND_SERVICE
+      - CHOWN
+      - SETUID
+      - SETGID
+    # NetAlertX's own compose file sets two ARP sysctls here. Newer Docker/runc versions refuse
+    # network sysctls when network_mode is host, so they are set on the Pi itself instead
+    # (see README, /etc/sysctl.d/99-netalertx.conf).
+    volumes:
+      - netalertx_data:/data                          # NetAlertX settings and database
+      - /etc/localtime:/etc/localtime:ro
+      - /opt/update-checker/update_checker:/app/server/plugins/update_checker:ro
+      - /var/lib/update-checker/reports:/update-reports:ro
+    tmpfs:
+      - "/tmp:uid=20211,gid=20211,mode=1700,rw,noexec,nosuid,nodev,async,noatime,nodiratime"
+    environment:
+      PORT: 20211                        # web interface port; change it if something else on the Pi uses 20211
+      GRAPHQL_PORT: 20212
+    mem_limit: 1024m
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+
+volumes:
+  netalertx_data:

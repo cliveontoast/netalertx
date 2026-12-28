@@ -38,6 +38,8 @@ if ($Uninstall) {
 
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 Copy-Item -Force (Join-Path $PSScriptRoot 'Collect-Updates.ps1') $InstallDir
+# Scripts from a downloaded ZIP are marked as coming from the internet; clear that mark on our copy.
+Unblock-File -Path (Join-Path $InstallDir 'Collect-Updates.ps1') -ErrorAction SilentlyContinue
 
 $configPath = Join-Path $InstallDir 'config.json'
 [ordered]@{ receiver_url = $ReceiverUrl; token = $Token } | ConvertTo-Json | Set-Content -Path $configPath -Encoding UTF8
