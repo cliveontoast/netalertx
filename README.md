@@ -10,7 +10,7 @@ You see the results in one place: a table on the Pi, or a dashboard in
 |---|---|
 | Raspberry Pi (or any Debian/Ubuntu machine) | apt packages (security updates flagged), Pi bootloader and USB firmware, pending reboot |
 | Windows 10/11 PCs | Windows Update (including drivers and Defender definitions), apps that winget can update, pending reboot |
-| OpenWrt routers | New stable OpenWrt releases, and whether one is published for your router model; optionally packages |
+| OpenWrt routers | New stable OpenWrt releases (always flagged as security updates), and whether one is published for your router model; optionally packages |
 
 Planned next: Android phones.
 
@@ -194,6 +194,9 @@ Useful commands on the router:
 | `update-checker --print` | Check now and print the report without sending it |
 | `update-checker uninstall` | Remove the check, its settings and the daily job |
 
+Every new OpenWrt release is marked as a security update. Stable releases regularly include security
+fixes, and OpenWrt's release list doesn't say which ones do, so the release notes have the details.
+
 When a new release shows up, read its release notes and back up your settings
 (**System → Backup / Flash Firmware**) before upgrading. OpenWrt 25.12 includes `owut` on most routers:
 `owut check` shows what would change, and `owut upgrade` installs it and keeps your settings and packages.
@@ -201,6 +204,29 @@ When a new release shows up, read its release notes and back up your settings
 Package updates aren't listed by default, because OpenWrt advises against upgrading packages one by
 one, and a new firmware image brings newer packages anyway. To list them too, set
 `CHECK_PACKAGES=1` in `/etc/update-checker.conf`.
+
+### Optional extra: restart the WAN when it has no IPv4 address
+
+This has nothing to do with update checks, and you only need it if you have this problem: after a
+restart or a dropout, the router has no IPv4 internet until you press **Restart** (or **Stop** and
+**Reset**) on the WAN interface. It can happen on PPPoE connections when the provider ends the IPv4
+half of the connection while the IPv6 half stays up, because OpenWrt then doesn't retry by itself.
+
+The watchdog checks once a minute. After about 3 minutes without an IPv4 address it restarts the
+interface, then waits longer between tries (5, 10, 20, then every 30 minutes) if that didn't help. It
+does nothing if you stopped the interface yourself or the cable is unplugged. Don't use it on an
+IPv6-only connection, because it would keep restarting it.
+
+On the router:
+
+```sh
+wget -O /tmp/wan-watchdog.sh https://raw.githubusercontent.com/cliveontoast/netalertx/main/extras/openwrt/wan-watchdog.sh
+sh /tmp/wan-watchdog.sh install
+```
+
+It ends with `Installed and running`, starts at every boot, and is kept through firmware upgrades. If your
+internet interface isn't called `wan`, add its name after `install`. To see what it did, run
+`logread -e wan-watchdog`. To remove it, run `wan-watchdog uninstall`.
 
 ---
 
@@ -236,6 +262,17 @@ sudo docker compose up -d
 
 The first start downloads the image, which takes a few minutes. The web interface uses port
 20211. If something else on your Pi already uses that port, change `PORT` in the compose file first.
+
+On a Raspberry Pi you may see `Your kernel does not support memory limit capabilities or the cgroup is
+not mounted. Limitation discarded.` This is only a warning, and NetAlertX still starts. Raspberry Pi OS
+turns off memory limits by default, so the 1 GB cap in the compose file isn't applied.
+
+Run the first command too: `docker compose` only finds the compose file from inside that folder.
+
+You only need to do this once. After that, NetAlertX starts by itself whenever the Pi boots, as long
+as Docker does. To check that, run `systemctl is-enabled docker`. If it doesn't say `enabled`, run
+`sudo systemctl enable docker`. If you stop NetAlertX yourself with `docker stop`, it stays off until you
+start it again with `sudo docker start netalertx`.
 
 **4. Open NetAlertX** at `http://<pi-address>:20211`, for example `http://192.168.1.50:20211`.
 
@@ -289,8 +326,16 @@ sudo systemctl restart update-receiver.service
 sudo docker restart netalertx    # only if you use NetAlertX
 ```
 
-On each PC, download the ZIP again and re-run the installer from Part 2, step 3. On an OpenWrt router,
-repeat Part 3, step 2. Update the Pi first: the router check needs a receiver from the same version or newer.
+On each PC, download the ZIP again and re-run the installer from Part 2, step 3. Update the Pi first: the router
+check needs a receiver from the same version or newer.
+
+On an OpenWrt router (this keeps your settings and sends a new report):
+
+```sh
+wget -O /tmp/update-checker.sh https://raw.githubusercontent.com/cliveontoast/netalertx/main/collectors/openwrt/update-checker.sh &&
+  cp /tmp/update-checker.sh /usr/bin/update-checker &&
+  chmod 755 /usr/bin/update-checker && update-checker
+```
 
 ---
 
@@ -306,6 +351,8 @@ repeat Part 3, step 2. Update the Pi first: the router check needs a receiver fr
 | The router says it couldn't send the report | Check the Pi's address and the token, and that the Pi has the latest version (see [Updating](#updating-to-a-newer-version)). An older receiver answers `411` in its log. |
 | The router shows `stale` | Run `logread -e update-checker` on the router to see the last daily run, or `update-checker` to run it now. |
 | Receiver logs | `journalctl -u update-receiver -f` |
+| `docker compose` says `no configuration file provided: not found` | You're in the wrong folder. Run `cd /opt/update-checker/netalertx` first. |
+| NetAlertX doesn't open on port 20211, but `http://<pi-address>:8765/healthz` shows `ok` | The Pi is reachable but NetAlertX isn't running, or is still starting. Run `sudo docker ps -a`. If `netalertx` isn't listed, do Part 4, step 3. If it's listed but not `Up`, run `sudo docker logs --tail 50 netalertx` to see why. |
 | NetAlertX shows no rows | Make sure **Device updates** is in **Loaded plugins**. Run `sudo docker exec netalertx ls /update-reports` to check the reports folder is mounted, and `sudo docker logs netalertx \| grep UPDCHK` to see the plugin's runs. |
 
 ---
@@ -322,7 +369,8 @@ cd /opt/update-checker/netalertx && sudo docker compose down    # only if you us
 sudo rm -rf /opt/update-checker /etc/update-checker /var/lib/update-checker /var/lib/private/update-checker
 ```
 
-On each PC, run the installer with `-Uninstall`. On an OpenWrt router, run `update-checker uninstall`.
+On each PC, run the installer with `-Uninstall`. On an OpenWrt router, run `update-checker uninstall`, and
+`wan-watchdog uninstall` if you installed the WAN watchdog.
 
 ---
 
@@ -346,6 +394,7 @@ To support a new kind of device, produce that report and send it to `POST /repor
 | `collectors/raspberrypi/` | Pi / Debian check (Python, standard library only) |
 | `collectors/windows/` | Windows check and scheduled-task installer (PowerShell 5.1 and 7) |
 | `collectors/openwrt/` | OpenWrt check and installer in one shell script |
+| `extras/openwrt/` | Optional WAN watchdog, not part of the update check |
 | `receiver/` | The receiver and its systemd units |
 | `update_checker/` | The NetAlertX plugin |
 | `netalertx/` | Compose file for running NetAlertX with the plugin |

@@ -51,3 +51,12 @@ def test_install_rejects_bad_settings(args):
     res = call("do_install", *args)
     assert res.returncode == 1
     assert "update-checker:" in res.stderr
+
+
+@pytest.mark.parametrize("installed", ["25.12.6", "24.10.8"])
+def test_every_new_release_is_a_security_update(installed):
+    # Stand-ins for the router's own tools: the newest release is 25.12.7 and has firmware for "board".
+    stubs = """fetch() { echo '"board"'; }; jsonfilter() { cat >/dev/null; echo 25.12.7; }
+        OS_VERSION=$1 BOARD=board TARGET=t UPDATES="" ERRORS=""; check_firmware; printf %s "$UPDATES"; :"""
+    source, name, was, available, security, _ = call(stubs, installed).stdout.split("|")
+    assert (source, was, available, security) == ("openwrt", installed, "25.12.7", "true")

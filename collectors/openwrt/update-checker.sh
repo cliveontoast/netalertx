@@ -12,7 +12,7 @@
 #
 # Settings live in /etc/update-checker.conf. Report format: docs/report-format.md.
 
-COLLECTOR_VERSION="0.1.0"
+COLLECTOR_VERSION="0.2.0"
 INSTALL_PATH="/usr/bin/update-checker"
 CONFIG="${UPDATE_CHECKER_CONFIG:-/etc/update-checker.conf}"
 CRONTAB="/etc/crontabs/root"
@@ -80,10 +80,11 @@ check_firmware() {
 	fi
 	version_lt "$OS_VERSION" "$latest" || return 0
 
-	local security=null detail="Release notes: https://openwrt.org/releases/$(branch_of "$latest")/notes-$latest"
+	# Always marked as security: OpenWrt's stable releases regularly fix security problems, and the
+	# release list has no field that says whether a given one does.
+	local detail="Release notes: https://openwrt.org/releases/$(branch_of "$latest")/notes-$latest"
 	if [ "$(branch_of "$OS_VERSION")" != "$(branch_of "$latest")" ]; then
 		# OpenWrt only gives security fixes to its newest stable branch.
-		security=true
 		detail="$(branch_of "$OS_VERSION") no longer gets security fixes. $detail"
 	fi
 
@@ -97,7 +98,7 @@ check_firmware() {
 	fi
 	rm -f "$profiles"
 
-	add_update openwrt "OpenWrt firmware" "$OS_VERSION" "$latest" "$security" "$detail"
+	add_update openwrt "OpenWrt firmware" "$OS_VERSION" "$latest" true "$detail"
 }
 
 # Turns "name-1.2-r3 arch {origin} (license) [upgradable from: name-1.1-r1]" into "name|1.1-r1|1.2-r3".
