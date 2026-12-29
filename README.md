@@ -237,6 +237,10 @@ sudo docker compose up -d
 The first start downloads the image, which takes a few minutes. The web interface uses port
 20211. If something else on your Pi already uses that port, change `PORT` in the compose file first.
 
+On a Raspberry Pi you may see `Your kernel does not support memory limit capabilities or the cgroup is
+not mounted. Limitation discarded.` This is only a warning, and NetAlertX still starts. Raspberry Pi OS
+turns off memory limits by default, so the 1 GB cap in the compose file isn't applied.
+
 Run the first command too: `docker compose` only finds the compose file from inside that folder.
 
 You only need to do this once. After that, NetAlertX starts by itself whenever the Pi boots, as long
