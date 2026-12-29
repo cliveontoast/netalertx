@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 """Print the state of every device report, without NetAlertX.
 
-  python3 update_summary.py --reports-dir /var/lib/update-checker/reports
-  python3 update_summary.py --json
-  python3 update_summary.py --ntfy-url https://ntfy.sh/my-secret-topic   # push if anything needs attention
+  sudo python3 update_summary.py --reports-dir /var/lib/update-checker/reports
+  sudo python3 update_summary.py --json
+  sudo python3 update_summary.py --ntfy-url https://ntfy.sh/my-secret-topic   # push if anything needs attention
 
-Exit status: 0 when every device is up to date, 1 when something needs attention.
+The receiver's reports folder is only readable by root, hence sudo.
+
+Exit status: 0 when every device is up to date, 1 when something needs attention,
+2 when the reports can't be read.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import urllib.request
 from dataclasses import asdict
@@ -49,6 +53,15 @@ def main(argv=None) -> int:
     p.add_argument("--json", action="store_true", help="print JSON instead of a table")
     p.add_argument("--ntfy-url", help="send a push notification to this ntfy topic URL when something needs attention")
     args = p.parse_args(argv)
+
+    try:
+        os.listdir(args.reports_dir)
+    except PermissionError:
+        print(f"No permission to read {args.reports_dir}. Run this command again with sudo in front.", file=sys.stderr)
+        return 2
+    except OSError as exc:
+        print(f"Can't read the reports folder: {exc}. Is the receiver set up?", file=sys.stderr)
+        return 2
 
     statuses = load_statuses(args.reports_dir, stale_hours=args.stale_hours)
     if args.json:

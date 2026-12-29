@@ -98,7 +98,7 @@ The last command runs the Pi's check once now. It refreshes the package lists, s
 **5. Check it worked:**
 
 ```bash
-python3 /opt/update-checker/tools/update_summary.py --reports-dir /var/lib/update-checker/reports
+sudo python3 /opt/update-checker/tools/update_summary.py --reports-dir /var/lib/update-checker/reports
 ```
 
 You should see a table with one row for the Pi.
@@ -261,14 +261,16 @@ The summary script works on its own:
 
 ```bash
 # Table of all devices
-python3 /opt/update-checker/tools/update_summary.py --reports-dir /var/lib/update-checker/reports
+sudo python3 /opt/update-checker/tools/update_summary.py --reports-dir /var/lib/update-checker/reports
 
 # The same, plus an ntfy push to your phone when anything needs attention
-python3 /opt/update-checker/tools/update_summary.py --reports-dir /var/lib/update-checker/reports \
+sudo python3 /opt/update-checker/tools/update_summary.py --reports-dir /var/lib/update-checker/reports \
     --ntfy-url https://ntfy.sh/your-hard-to-guess-topic
 ```
 
-To get that push every morning, run `crontab -e` on the Pi and add:
+The reports can only be read by root, so these commands need `sudo`.
+
+To get that push every morning, run `sudo crontab -e` on the Pi and add:
 
 ```
 30 7 * * * python3 /opt/update-checker/tools/update_summary.py --reports-dir /var/lib/update-checker/reports --ntfy-url https://ntfy.sh/your-hard-to-guess-topic > /dev/null
