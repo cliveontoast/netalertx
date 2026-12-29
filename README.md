@@ -10,7 +10,7 @@ You see the results in one place: a table on the Pi, or a dashboard in
 |---|---|
 | Raspberry Pi (or any Debian/Ubuntu machine) | apt packages (security updates flagged), Pi bootloader and USB firmware, pending reboot |
 | Windows 10/11 PCs | Windows Update (including drivers and Defender definitions), apps that winget can update, pending reboot |
-| OpenWrt routers | New stable OpenWrt releases, and whether one is published for your router model; optionally packages |
+| OpenWrt routers | New stable OpenWrt releases (always flagged as security updates), and whether one is published for your router model; optionally packages |
 
 Planned next: Android phones.
 
@@ -194,6 +194,9 @@ Useful commands on the router:
 | `update-checker --print` | Check now and print the report without sending it |
 | `update-checker uninstall` | Remove the check, its settings and the daily job |
 
+Every new OpenWrt release is marked as a security update. Stable releases regularly include security
+fixes, and OpenWrt's release list doesn't say which ones do, so the release notes have the details.
+
 When a new release shows up, read its release notes and back up your settings
 (**System → Backup / Flash Firmware**) before upgrading. OpenWrt 25.12 includes `owut` on most routers:
 `owut check` shows what would change, and `owut upgrade` installs it and keeps your settings and packages.
@@ -201,6 +204,29 @@ When a new release shows up, read its release notes and back up your settings
 Package updates aren't listed by default, because OpenWrt advises against upgrading packages one by
 one, and a new firmware image brings newer packages anyway. To list them too, set
 `CHECK_PACKAGES=1` in `/etc/update-checker.conf`.
+
+### Optional extra: restart the WAN when it has no IPv4 address
+
+This has nothing to do with update checks, and you only need it if you have this problem: after a
+restart or a dropout, the router has no IPv4 internet until you press **Restart** (or **Stop** and
+**Reset**) on the WAN interface. It can happen on PPPoE connections when the provider ends the IPv4
+half of the connection while the IPv6 half stays up, because OpenWrt then doesn't retry by itself.
+
+The watchdog checks once a minute. After about 3 minutes without an IPv4 address it restarts the
+interface, then waits longer between tries (5, 10, 20, then every 30 minutes) if that didn't help. It
+does nothing if you stopped the interface yourself or the cable is unplugged. Don't use it on an
+IPv6-only connection, because it would keep restarting it.
+
+On the router:
+
+```sh
+wget -O /tmp/wan-watchdog.sh https://raw.githubusercontent.com/cliveontoast/netalertx/main/extras/openwrt/wan-watchdog.sh
+sh /tmp/wan-watchdog.sh install
+```
+
+It ends with `Installed and running`, starts at every boot, and is kept through firmware upgrades. If your
+internet interface isn't called `wan`, add its name after `install`. To see what it did, run
+`logread -e wan-watchdog`. To remove it, run `wan-watchdog uninstall`.
 
 ---
 
@@ -300,8 +326,16 @@ sudo systemctl restart update-receiver.service
 sudo docker restart netalertx    # only if you use NetAlertX
 ```
 
-On each PC, download the ZIP again and re-run the installer from Part 2, step 3. On an OpenWrt router,
-repeat Part 3, step 2. Update the Pi first: the router check needs a receiver from the same version or newer.
+On each PC, download the ZIP again and re-run the installer from Part 2, step 3. Update the Pi first: the router
+check needs a receiver from the same version or newer.
+
+On an OpenWrt router (this keeps your settings and sends a new report):
+
+```sh
+wget -O /tmp/update-checker.sh https://raw.githubusercontent.com/cliveontoast/netalertx/main/collectors/openwrt/update-checker.sh &&
+  cp /tmp/update-checker.sh /usr/bin/update-checker &&
+  chmod 755 /usr/bin/update-checker && update-checker
+```
 
 ---
 
@@ -335,7 +369,8 @@ cd /opt/update-checker/netalertx && sudo docker compose down    # only if you us
 sudo rm -rf /opt/update-checker /etc/update-checker /var/lib/update-checker /var/lib/private/update-checker
 ```
 
-On each PC, run the installer with `-Uninstall`. On an OpenWrt router, run `update-checker uninstall`.
+On each PC, run the installer with `-Uninstall`. On an OpenWrt router, run `update-checker uninstall`, and
+`wan-watchdog uninstall` if you installed the WAN watchdog.
 
 ---
 
@@ -359,6 +394,7 @@ To support a new kind of device, produce that report and send it to `POST /repor
 | `collectors/raspberrypi/` | Pi / Debian check (Python, standard library only) |
 | `collectors/windows/` | Windows check and scheduled-task installer (PowerShell 5.1 and 7) |
 | `collectors/openwrt/` | OpenWrt check and installer in one shell script |
+| `extras/openwrt/` | Optional WAN watchdog, not part of the update check |
 | `receiver/` | The receiver and its systemd units |
 | `update_checker/` | The NetAlertX plugin |
 | `netalertx/` | Compose file for running NetAlertX with the plugin |
