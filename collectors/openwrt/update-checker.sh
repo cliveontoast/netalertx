@@ -100,10 +100,11 @@ check_firmware() {
 	add_update openwrt "OpenWrt firmware" "$OS_VERSION" "$latest" "$security" "$detail"
 }
 
-# Turns "name-1.2-r3 arch {origin} (license) [upgradable from: name-1.1-r1]" into "name|1.1-r1|1.2-r3"
+# Turns "name-1.2-r3 arch {origin} (license) [upgradable from: name-1.1-r1]" into "name|1.1-r1|1.2-r3".
+# Versions start with a digit after a dash; some have no -rN part, and names can contain digits.
 parse_apk_upgradable() {
-	sed -n 's/^\([^ ]*\)-\([0-9][^ -]*-r[0-9]*\) .*\[upgradable from: \([^]]*\)\].*$/\1|\3|\2/p' |
-		awk -F'|' '{ print $1 "|" substr($2, length($1) + 2) "|" $3 }'
+	sed -n 's/^\([^ ]*\) .*\[upgradable from: \([^]]*\)\].*$/\1 \2/p' |
+		sed -n 's/^\([^ ]*\)-\([0-9][^ -]*\(-r[0-9]*\)\{0,1\}\) \1-\([0-9][^ ]*\)$/\1|\4|\2/p'
 }
 
 # Turns "name - 1.1-r1 - 1.2-r3" into "name|1.1-r1|1.2-r3"

@@ -29,9 +29,14 @@ def test_version_order(older, newer):
 
 
 def test_parse_apk_upgradable():
-    line = ("luci-app-firewall-26.1.2-r1 noarch {feeds/luci} (Apache-2.0) "
-            "[upgradable from: luci-app-firewall-25.9.1-r3]\n")
-    assert call("parse_apk_upgradable", stdin=line).stdout == "luci-app-firewall|25.9.1-r3|26.1.2-r1\n"
+    listing = """\
+ca-bundle-20261130-r1 noarch {feeds/base/system/ca-certificates} (MPL-2.0) [upgradable from: ca-bundle-20260816-r1]
+luci-base-26.360.27089~eb5f9cd x86_64 {feeds/luci/modules/luci-base} (Apache-2.0) [upgradable from: luci-base-26.288.56989~75a306d]
+"""
+    assert call("parse_apk_upgradable", stdin=listing).stdout.splitlines() == [
+        "ca-bundle|20260816-r1|20261130-r1",
+        "luci-base|26.288.56989~75a306d|26.360.27089~eb5f9cd",
+    ]
 
 
 def test_parse_opkg_upgradable():
