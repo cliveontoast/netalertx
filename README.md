@@ -10,12 +10,14 @@ You see the results in one place: a table on the Pi, or a dashboard in
 |---|---|
 | Raspberry Pi (or any Debian/Ubuntu machine) | apt packages (security updates flagged), Pi bootloader and USB firmware, pending reboot |
 | Windows 10/11 PCs | Windows Update (including drivers and Defender definitions), apps that winget can update, pending reboot |
+| OpenWrt routers | New stable OpenWrt releases, and whether one is published for your router model; optionally packages |
 
-Planned next: OpenWrt routers and Android phones.
+Planned next: Android phones.
 
 ```
  Windows PC ──(daily scheduled task)──┐
  Windows PC ──(daily scheduled task)──┤   report sent over your home network
+ OpenWrt router ──(daily cron job)────┤
                                       ▼
                      Raspberry Pi: receiver ──► /var/lib/update-checker/reports/*.json
  Raspberry Pi ──(daily timer)──────────────────────────▲                │
@@ -41,7 +43,8 @@ Each device ends up with one of these statuses:
 * A **Raspberry Pi** that stays on, running Raspberry Pi OS Bookworm (64-bit is best). Any always-on
   Debian or Ubuntu machine also works. The receiver needs Python 3.9 or newer, which these already have.
 * Your **Windows PCs**, signed in with your normal user account.
-* *Optional:* **Docker** on the Pi, if you want the NetAlertX dashboard (Part 3).
+* *Optional:* an **OpenWrt router** (Part 3). Tested with OpenWrt 25.12.
+* *Optional:* **Docker** on the Pi, if you want the NetAlertX dashboard (Part 4).
 
 To see what your Pi has, run this on it:
 
@@ -158,7 +161,50 @@ To try the check without sending anything, run `.\Collect-Updates.ps1 -NoPush`. 
 
 ---
 
-## Part 3 (optional): Dashboard and notifications with NetAlertX
+## Part 3 (optional): Set up an OpenWrt router
+
+This only checks for updates. It never installs or changes firmware. It uses tools that come with
+OpenWrt, so it doesn't install any packages.
+
+**1. Connect to the router over SSH**, from a terminal or PowerShell. Use your router's address:
+
+```bash
+ssh root@192.168.1.1
+```
+
+**2. Run the installer.** Replace the address with your Pi's address from Part 1, step 6, and the
+token with the one from Part 1, step 3:
+
+```sh
+wget -O /tmp/update-checker.sh https://raw.githubusercontent.com/cliveontoast/netalertx/main/collectors/openwrt/update-checker.sh
+sh /tmp/update-checker.sh install http://192.168.1.50:8765 paste-the-token-here
+```
+
+It installs `/usr/bin/update-checker`, saves the settings in `/etc/update-checker.conf`, adds a
+daily job at 06:40 router time, and runs the first check. It ends with `Sent report for <router name>`.
+The check and its settings are added to the files OpenWrt keeps through a firmware upgrade.
+
+**3. Check it arrived.** On the Pi, run the summary from Part 1, step 5 again. The router now has its own row.
+
+Useful commands on the router:
+
+| Command | What it does |
+|---|---|
+| `update-checker` | Check now and send the report |
+| `update-checker --print` | Check now and print the report without sending it |
+| `update-checker uninstall` | Remove the check, its settings and the daily job |
+
+When a new release shows up, read its release notes and back up your settings
+(**System → Backup / Flash Firmware**) before upgrading. OpenWrt 25.12 includes `owut` on most routers:
+`owut check` shows what would change, and `owut upgrade` installs it and keeps your settings and packages.
+
+Package updates aren't listed by default, because OpenWrt advises against upgrading packages one by
+one, and a new firmware image brings newer packages anyway. To list them too, set
+`CHECK_PACKAGES=1` in `/etc/update-checker.conf`.
+
+---
+
+## Part 4 (optional): Dashboard and notifications with NetAlertX
 
 [NetAlertX](https://github.com/netalertx/NetAlertX) scans your network for devices and can send
 notifications through ntfy, Telegram, email, Pushover and many other services. This project adds a
@@ -241,7 +287,8 @@ sudo systemctl restart update-receiver.service
 sudo docker restart netalertx    # only if you use NetAlertX
 ```
 
-On each PC, download the ZIP again and re-run the installer from Part 2, step 3.
+On each PC, download the ZIP again and re-run the installer from Part 2, step 3. On an OpenWrt router,
+repeat Part 3, step 2. Update the Pi first: the router check needs a receiver from the same version or newer.
 
 ---
 
@@ -254,6 +301,8 @@ On each PC, download the ZIP again and re-run the installer from Part 2, step 3.
 | A PC shows `stale` | The PC was off or the task didn't run. Open **Task Scheduler**, find **Update Checker** and look at its last run result, or run it now: `Start-ScheduledTask "Update Checker"`. |
 | The Pi shows `stale` | Run `systemctl list-timers update-collector.timer` and `journalctl -u update-collector`. |
 | A device shows `error` | The details column says which check failed and why. |
+| The router says it couldn't send the report | Check the Pi's address and the token, and that the Pi has the latest version (see [Updating](#updating-to-a-newer-version)). An older receiver answers `411` in its log. |
+| The router shows `stale` | Run `logread -e update-checker` on the router to see the last daily run, or `update-checker` to run it now. |
 | Receiver logs | `journalctl -u update-receiver -f` |
 | NetAlertX shows no rows | Make sure **Device updates** is in **Loaded plugins**. Run `sudo docker exec netalertx ls /update-reports` to check the reports folder is mounted, and `sudo docker logs netalertx \| grep UPDCHK` to see the plugin's runs. |
 
@@ -271,7 +320,7 @@ cd /opt/update-checker/netalertx && sudo docker compose down    # only if you us
 sudo rm -rf /opt/update-checker /etc/update-checker /var/lib/update-checker /var/lib/private/update-checker
 ```
 
-On each PC, run the installer with `-Uninstall`.
+On each PC, run the installer with `-Uninstall`. On an OpenWrt router, run `update-checker uninstall`.
 
 ---
 
@@ -294,6 +343,7 @@ To support a new kind of device, produce that report and send it to `POST /repor
 |---|---|
 | `collectors/raspberrypi/` | Pi / Debian check (Python, standard library only) |
 | `collectors/windows/` | Windows check and scheduled-task installer (PowerShell 5.1 and 7) |
+| `collectors/openwrt/` | OpenWrt check and installer in one shell script |
 | `receiver/` | The receiver and its systemd units |
 | `update_checker/` | The NetAlertX plugin |
 | `netalertx/` | Compose file for running NetAlertX with the plugin |

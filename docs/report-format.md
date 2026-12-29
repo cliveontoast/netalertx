@@ -48,13 +48,15 @@ as `<name>.json`, replacing the previous report for that device.
 |---|---|---|
 | `schema_version` | yes | Always `1` for now. |
 | `hostname` | yes | Shown as the device name. |
-| `device_type` | yes | `windows`, `raspberrypi`, `linux`; later `openwrt`, `android`, ... |
+| `device_type` | yes | `windows`, `raspberrypi`, `linux`, `openwrt`; later `android`, ... |
 | `collected_at` | yes | ISO 8601 with time zone. Reports older than 48 hours are shown as `stale`. |
 | `updates` | yes | List, empty when up to date. Each entry needs `name`. |
-| `updates[].source` | | `apt`, `eeprom`, `windows_update`, `winget`, ... |
+| `updates[].source` | | `apt`, `eeprom`, `windows_update`, `winget`, `openwrt`, `package`, ... |
 | `updates[].security` | | `true`, `false`, or `null` when unknown. |
 | `network.macs` | | The first MAC links the report to the NetAlertX device. |
 | `reboot_required` | | `true` when installed updates wait for a restart. |
 | `errors` | | `{source, message}` for checks that failed. A report with errors and no updates is shown as `error`. |
 
-New collectors (router, phones, ...) only need to produce this shape and POST it.
+The body can be sent with `Content-Length` or with chunked transfer encoding.
+
+New collectors (phones, ...) only need to produce this shape and POST it.
