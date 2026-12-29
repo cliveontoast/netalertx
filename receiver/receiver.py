@@ -47,6 +47,27 @@ def validate_report(report: object) -> str | None:
     return None
 
 
+def read_chunked(stream, limit: int) -> bytes | None:
+    """Read a chunked request body. Returns None if it is larger than limit; raises ValueError if malformed."""
+    body = b""
+    while True:
+        line = stream.readline(256)
+        size_text = line.split(b";", 1)[0].strip()
+        if not re.fullmatch(rb"[0-9A-Fa-f]{1,8}", size_text):
+            raise ValueError("bad chunk size")
+        size = int(size_text, 16)
+        if size == 0:
+            while stream.readline(1024).strip():  # skip trailers up to the blank line
+                pass
+            return body
+        if len(body) + size > limit:
+            return None
+        chunk = stream.read(size)
+        if len(chunk) != size or stream.readline(8).strip():
+            raise ValueError("incomplete chunk")
+        body += chunk
+
+
 def save_report(reports_dir: Path, name: str, report: dict) -> Path:
     reports_dir.mkdir(parents=True, exist_ok=True)
     target = reports_dir / f"{name}.json"
@@ -96,15 +117,25 @@ def make_handler(reports_dir: Path, token: str):
             if not hmac.compare_digest(given.encode(), token.encode()):
                 return self._reply(401, "bad or missing token\n")
 
-            try:
-                length = int(self.headers.get("Content-Length", ""))
-            except ValueError:
-                return self._reply(411, "Content-Length required\n")
-            if length <= 0 or length > MAX_BODY:
-                return self._reply(413, "report too large\n")
+            if self.headers.get("Transfer-Encoding", "").strip().lower() == "chunked":
+                # OpenWrt's uclient-fetch always sends its body this way
+                try:
+                    body = read_chunked(self.rfile, MAX_BODY)
+                except ValueError as exc:
+                    return self._reply(400, f"{exc}\n")
+                if body is None:
+                    return self._reply(413, "report too large\n")
+            else:
+                try:
+                    length = int(self.headers.get("Content-Length", ""))
+                except ValueError:
+                    return self._reply(411, "Content-Length required\n")
+                if length <= 0 or length > MAX_BODY:
+                    return self._reply(413, "report too large\n")
+                body = self.rfile.read(length)
 
             try:
-                report = json.loads(self.rfile.read(length).decode("utf-8-sig"))
+                report = json.loads(body.decode("utf-8-sig"))
             except (UnicodeDecodeError, json.JSONDecodeError) as exc:
                 return self._reply(400, f"invalid JSON: {exc}\n")
             problem = validate_report(report)

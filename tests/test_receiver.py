@@ -1,3 +1,5 @@
+import http.client
+import io
 import json
 import threading
 import urllib.error
@@ -75,6 +77,32 @@ def test_accepts_utf8_bom(server):
     # Windows PowerShell 5.1 can prepend a byte order mark
     url, folder = server
     assert post(url + "/reports/PC1", b"\xef\xbb\xbf" + json.dumps(REPORT).encode()) == 204
+
+
+def post_chunked(url, chunks):
+    """Send a body the way OpenWrt's uclient-fetch does: chunked, without Content-Length."""
+    conn = http.client.HTTPConnection(url.removeprefix("http://"), timeout=5)
+    try:
+        conn.request("POST", "/reports/router", body=iter(chunks), encode_chunked=True,
+                     headers={"Authorization": "Bearer " + TOKEN, "Transfer-Encoding": "chunked"})
+        return conn.getresponse().status
+    finally:
+        conn.close()
+
+
+def test_accepts_chunked_body(server):
+    url, folder = server
+    data = json.dumps(REPORT).encode()
+    assert post_chunked(url, [data[:20], data[20:]]) == 204
+    assert json.loads((folder / "router.json").read_text()) == REPORT
+
+
+def test_chunked_body_limits():
+    assert receiver.read_chunked(io.BytesIO(b"3\r\nabc\r\n0\r\n\r\n"), 3) == b"abc"
+    assert receiver.read_chunked(io.BytesIO(b"4\r\nabcd\r\n0\r\n\r\n"), 3) is None
+    for bad in (b"", b"-1\r\n", b"zz\r\n", b"5\r\nabc", b"3\r\nabcdef\r\n"):
+        with pytest.raises(ValueError):
+            receiver.read_chunked(io.BytesIO(bad), 100)
 
 
 def test_healthz(server):
