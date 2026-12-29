@@ -75,3 +75,15 @@ def test_cli_exit_codes(tmp_path, capsys):
     (tmp_path / "pc.json").write_text(json.dumps(report(hostname="PC1", updates=[{"name": "KB1"}],
                                                         collected_at=datetime.now(timezone.utc).isoformat())))
     assert update_summary.main(["--reports-dir", str(tmp_path)]) == 1
+
+
+def test_cli_explains_unreadable_folder(tmp_path, capsys, monkeypatch):
+    assert update_summary.main(["--reports-dir", str(tmp_path / "missing")]) == 2
+    assert "receiver set up" in capsys.readouterr().err
+
+    def denied(path):
+        raise PermissionError(13, "Permission denied", str(path))
+
+    monkeypatch.setattr(update_summary.os, "listdir", denied)
+    assert update_summary.main(["--reports-dir", str(tmp_path)]) == 2
+    assert "sudo" in capsys.readouterr().err
