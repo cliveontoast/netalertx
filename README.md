@@ -237,6 +237,13 @@ sudo docker compose up -d
 The first start downloads the image, which takes a few minutes. The web interface uses port
 20211. If something else on your Pi already uses that port, change `PORT` in the compose file first.
 
+Run the first command too: `docker compose` only finds the compose file from inside that folder.
+
+You only need to do this once. After that, NetAlertX starts by itself whenever the Pi boots, as long
+as Docker does. To check that, run `systemctl is-enabled docker`. If it doesn't say `enabled`, run
+`sudo systemctl enable docker`. If you stop NetAlertX yourself with `docker stop`, it stays off until you
+start it again with `sudo docker start netalertx`.
+
 **4. Open NetAlertX** at `http://<pi-address>:20211`, for example `http://192.168.1.50:20211`.
 
 **5. Turn on the plugin.** Go to **Settings → Core → Loaded plugins**, add **Device updates (UPDCHK)**,
@@ -306,6 +313,8 @@ repeat Part 3, step 2. Update the Pi first: the router check needs a receiver fr
 | The router says it couldn't send the report | Check the Pi's address and the token, and that the Pi has the latest version (see [Updating](#updating-to-a-newer-version)). An older receiver answers `411` in its log. |
 | The router shows `stale` | Run `logread -e update-checker` on the router to see the last daily run, or `update-checker` to run it now. |
 | Receiver logs | `journalctl -u update-receiver -f` |
+| `docker compose` says `no configuration file provided: not found` | You're in the wrong folder. Run `cd /opt/update-checker/netalertx` first. |
+| NetAlertX doesn't open on port 20211, but `http://<pi-address>:8765/healthz` shows `ok` | The Pi is reachable but NetAlertX isn't running, or is still starting. Run `sudo docker ps -a`. If `netalertx` isn't listed, do Part 4, step 3. If it's listed but not `Up`, run `sudo docker logs --tail 50 netalertx` to see why. |
 | NetAlertX shows no rows | Make sure **Device updates** is in **Loaded plugins**. Run `sudo docker exec netalertx ls /update-reports` to check the reports folder is mounted, and `sudo docker logs netalertx \| grep UPDCHK` to see the plugin's runs. |
 
 ---
