@@ -279,7 +279,8 @@ start it again with `sudo docker start netalertx`.
 **5. Turn on the plugin.** Go to **Settings → Core → Loaded plugins**, add **Device updates (UPDCHK)**,
 click **Save**, then reload the page.
 
-**6. See the results.** Go to **Plugins → Device updates**. The plugin reads the reports at 15 minutes
+**6. See the results.** In the left-hand menu, go to **Integrations → Plugins**, then pick
+**Device updates**. The plugin reads the reports at 15 minutes
 past every hour, so the first rows can take up to an hour to appear. Rows whose MAC address matches
 a device NetAlertX has found also appear on that device's page.
 
